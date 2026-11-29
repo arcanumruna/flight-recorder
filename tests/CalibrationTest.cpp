@@ -73,7 +73,7 @@ public:
 #if defined(__linux__)
         if (ok_) sched_setaffinity(0, sizeof(saved_), &saved_);
 #elif defined(_WIN32)
-        if (ok_) SetThreadAffinityMask(GetCurrentThread(), savedWin());
+        if (prevMask_ != 0) SetThreadAffinityMask(GetCurrentThread(), prevMask_);
 #endif
     }
     size_t cores() const { return ok_ ? cores_.size() : 0; }
@@ -84,8 +84,11 @@ public:
         CPU_SET(cores_[i], &one);
         return sched_setaffinity(0, sizeof(one), &one) == 0;
 #elif defined(_WIN32)
-        return SetThreadAffinityMask(GetCurrentThread(),
-                                     static_cast<DWORD_PTR>(1) << cores_[i]) != 0;
+        const DWORD_PTR prev = SetThreadAffinityMask(
+            GetCurrentThread(), static_cast<DWORD_PTR>(1) << cores_[i]);
+        if (prev == 0) return false;
+        if (prevMask_ == 0) prevMask_ = prev; // the thread's mask before our first pin
+        return true;
 #else
         (void)i;
         return false;
@@ -97,11 +100,7 @@ private:
 #if defined(__linux__)
     cpu_set_t saved_{};
 #elif defined(_WIN32)
-    static DWORD_PTR savedWin() {
-        DWORD_PTR proc = 0, sys = 0;
-        GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys);
-        return proc;
-    }
+    DWORD_PTR prevMask_ = 0;
 #endif
 };
 } // namespace
@@ -114,7 +113,7 @@ TEST(TscRegression, MonotonicAcrossCoresRegression) {
     uint64_t prev = flight_recorder::rdtscp();
     for (int round = 0; round < kRounds; ++round) {
         for (size_t s = 0; s < stops; ++s) {
-            if (hopper.cores() > 0) hopper.pin(s);
+            if (hopper.cores() > 0) EXPECT_TRUE(hopper.pin(s)) << "pin to core index " << s;
             for (int i = 0; i < kSamplesPerStop; ++i) {
                 const uint64_t now = flight_recorder::rdtscp();
                 ASSERT_GE(now, prev) << "counter went backwards: round " << round

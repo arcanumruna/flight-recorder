@@ -161,8 +161,15 @@ RunAnchor sampleAnchor(uint64_t anchorTsc) noexcept {
 }
 std::string hostName() {
     char buf[256] = {};
+#if defined(_WIN32)
+    // GetComputerNameExA needs no Winsock (gethostname would need WSAStartup).
+    DWORD len = static_cast<DWORD>(sizeof(buf) - 1);
+    if (!GetComputerNameExA(ComputerNameDnsHostname, buf, &len)) return "unknown";
+    return buf;
+#else
     if (::gethostname(buf, sizeof(buf) - 1) != 0) return "unknown";
     return buf;
+#endif
 }
 } // namespace
 
