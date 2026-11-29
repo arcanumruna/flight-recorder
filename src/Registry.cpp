@@ -12,6 +12,14 @@
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <pthread.h>
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace flight_recorder {
@@ -23,6 +31,8 @@ uint64_t currentOsTid() noexcept {
     uint64_t tid = 0;
     pthread_threadid_np(nullptr, &tid);
     return tid;
+#elif defined(_WIN32)
+    return static_cast<uint64_t>(GetCurrentThreadId());
 #else
     return std::hash<std::thread::id>{}(std::this_thread::get_id());
 #endif

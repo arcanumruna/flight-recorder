@@ -1,0 +1,24 @@
+# The agent runs steps on its host (local backend): `image` is the shell that runs the commands, not a container.
+# Builds the library on the Windows x64 agent with MSVC (`conan create` builds and installs it; it never uploads).
+# Runs on a push to feature/msvc or main, or from the Woodpecker UI (Manual pipeline).
+# The test suite still uses POSIX-only helpers (/tmp paths, setenv), so only the library is built here for now.
+when:
+  - event: manual
+  - event: push
+    branch:
+      - feature/msvc
+      - main
+
+labels:
+  platform: windows
+
+skip_clone: false
+
+steps:
+  - name: flight-recorder-msvc
+    image: powershell
+    commands:
+      - $ErrorActionPreference = 'Stop'
+      - |
+        conan create . --profile:all .woodpecker/conan-profile-windows --build=missing
+        if ($LASTEXITCODE -ne 0) { throw "conan create failed ($LASTEXITCODE)" }

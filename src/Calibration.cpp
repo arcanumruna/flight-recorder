@@ -4,16 +4,35 @@
 #include <atomic>
 #include <ctime>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace flight_recorder {
 namespace {
 std::atomic<double> g_tscPerNs{1.0};
 std::atomic<bool>   g_calibrated{false};
 
 uint64_t monotonicRawNs() noexcept {
+#if defined(_WIN32)
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    const uint64_t freq = static_cast<uint64_t>(f.QuadPart);
+    const uint64_t ticks = static_cast<uint64_t>(c.QuadPart);
+    return (ticks / freq) * 1'000'000'000ull + (ticks % freq) * 1'000'000'000ull / freq;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
     return static_cast<uint64_t>(ts.tv_sec) * 1'000'000'000ull +
            static_cast<uint64_t>(ts.tv_nsec);
+#endif
 }
 } // namespace
 

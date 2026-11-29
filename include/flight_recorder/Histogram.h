@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -50,7 +51,7 @@ public:
 
     static unsigned index(uint64_t v) noexcept {
         if (v < kSub) return static_cast<unsigned>(v); // exact linear region
-        unsigned msb = 63u - static_cast<unsigned>(__builtin_clzll(v)); // >= kP
+        unsigned msb = 63u - static_cast<unsigned>(std::countl_zero(v)); // >= kP
         unsigned exp = msb - (kP - 1);                                  // >= 1
         unsigned mantissa = static_cast<unsigned>((v >> exp) & (kSub - 1));
         return exp * kSub + mantissa;
