@@ -59,6 +59,10 @@ target_include_directories(flight_recorder_core PUBLIC
 )
 target_link_libraries(flight_recorder_core PUBLIC aeron::aeron)
 target_compile_definitions(flight_recorder_core PUBLIC FLIGHT_RECORDER=$<BOOL:${FLIGHT_RECORDER}>)
+if(MSVC)
+    # std::getenv triggers C4996 under MSVC.
+    target_compile_definitions(flight_recorder_core PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # Public consumable target: headers + the core lib.
 add_library(flight_recorder INTERFACE)

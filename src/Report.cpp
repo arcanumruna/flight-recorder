@@ -17,7 +17,18 @@
 #include <limits>
 #include <sstream>
 
+#if defined(_WIN32)
+#include <process.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace flight_recorder {
 
@@ -100,11 +111,35 @@ void printWaterfall(uint32_t corr, std::ostream& out) {
 }
 
 namespace {
+#if defined(_WIN32)
+long currentPid() noexcept { return static_cast<long>(_getpid()); }
+// Monotonic ns from QueryPerformanceCounter (the Windows CLOCK_MONOTONIC analogue).
+uint64_t monotonicNs() noexcept {
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    const uint64_t freq = static_cast<uint64_t>(f.QuadPart);
+    const uint64_t ticks = static_cast<uint64_t>(c.QuadPart);
+    return (ticks / freq) * 1'000'000'000ull + (ticks % freq) * 1'000'000'000ull / freq;
+}
+// Wall-clock ns since the Unix epoch (FILETIME counts 100 ns ticks since 1601).
+uint64_t realtimeNs() noexcept {
+    FILETIME ft;
+    GetSystemTimePreciseAsFileTime(&ft);
+    const uint64_t t = (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+    constexpr uint64_t kUnixEpochTicks = 116444736000000000ull;
+    return (t - kUnixEpochTicks) * 100ull;
+}
+#else
+long currentPid() noexcept { return static_cast<long>(::getpid()); }
 uint64_t clockNs(clockid_t id) noexcept {
     struct timespec ts;
     clock_gettime(id, &ts);
     return static_cast<uint64_t>(ts.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(ts.tv_nsec);
 }
+uint64_t monotonicNs() noexcept { return clockNs(CLOCK_MONOTONIC); }
+uint64_t realtimeNs() noexcept { return clockNs(CLOCK_REALTIME); }
+#endif
 // Earliest startTsc over the drained records of `threads` (0 when empty).
 uint64_t earliestTsc(const std::vector<ThreadRecorder*>& threads) noexcept {
     uint64_t anchor = std::numeric_limits<uint64_t>::max();
@@ -118,16 +153,23 @@ RunAnchor sampleAnchor(uint64_t anchorTsc) noexcept {
     a.tscPerNs  = tscPerNs();
     // Bracket the clock reads with two TSC reads; keep the midpoint.
     const uint64_t t0 = rdtscp();
-    a.syncMonoNs = clockNs(CLOCK_MONOTONIC);
-    a.syncRealNs = clockNs(CLOCK_REALTIME);
+    a.syncMonoNs = monotonicNs();
+    a.syncRealNs = realtimeNs();
     const uint64_t t1 = rdtscp();
     a.syncTsc = t0 + (t1 - t0) / 2;
     return a;
 }
 std::string hostName() {
     char buf[256] = {};
+#if defined(_WIN32)
+    // GetComputerNameExA needs no Winsock (gethostname would need WSAStartup).
+    DWORD len = static_cast<DWORD>(sizeof(buf) - 1);
+    if (!GetComputerNameExA(ComputerNameDnsHostname, buf, &len)) return "unknown";
+    return buf;
+#else
     if (::gethostname(buf, sizeof(buf) - 1) != 0) return "unknown";
     return buf;
+#endif
 }
 } // namespace
 
@@ -158,7 +200,7 @@ bool exportChromeTrace(const std::string& path) {
     out << "{\"ph\":\"M\",\"name\":\"flight_recorder_anchor\",\"pid\":1,\"tid\":0,\"args\":{\"anchorTsc\":" << anchor
         << ",\"tscPerNs\":" << std::setprecision(12) << a.tscPerNs
         << ",\"syncTsc\":" << a.syncTsc << ",\"syncMonoNs\":" << a.syncMonoNs
-        << ",\"syncRealNs\":" << a.syncRealNs << ",\"pid\":" << static_cast<long>(::getpid())
+        << ",\"syncRealNs\":" << a.syncRealNs << ",\"pid\":" << currentPid()
         << ",\"host\":\"" << hostName() << "\"}}";
     for (auto* tr : threads) {
         for (const auto& r : tr->drained) {
@@ -337,7 +379,7 @@ bool dumpAll(const std::string& dir, const std::string& suffix, const std::strin
     }
     std::ofstream m(dir + "/fr-meta" + suffix + ".json", std::ios::trunc);
     if (!m) return false;
-    m << "{\"role\":\"" << role << "\",\"node\":\"" << node << "\",\"pid\":" << static_cast<long>(::getpid())
+    m << "{\"role\":\"" << role << "\",\"node\":\"" << node << "\",\"pid\":" << currentPid()
       << ",\"host\":\"" << hostName() << "\",\"anchorTsc\":" << a.anchorTsc << ",\"tscPerNs\":"
       << std::setprecision(12) << a.tscPerNs << ",\"syncTsc\":" << a.syncTsc << ",\"syncMonoNs\":" << a.syncMonoNs
       << ",\"syncRealNs\":" << a.syncRealNs << ",\"records\":" << records << ",\"dropped\":" << droppedRecords()

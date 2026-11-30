@@ -1,0 +1,12 @@
+# Windows x64 profile (MSVC 2022 toolset 14.44), same as Rune's: Aeron forces /MD, so the runtime is dynamic.
+[settings]
+os=Windows
+arch=x86_64
+build_type=Release
+compiler=msvc
+compiler.version=194
+compiler.cppstd=23
+compiler.runtime=dynamic
+
+[conf]
+tools.cmake.cmaketoolchain:generator=Ninja
